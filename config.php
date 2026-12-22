@@ -11,6 +11,7 @@
  */
 require_once INCLUDE_DIR . 'class.plugin.php';
 require_once INCLUDE_DIR . 'class.message.php';
+require_once INCLUDE_DIR . 'class.json.php';
 
 class CloserPluginConfig extends PluginConfig {
 
@@ -28,6 +29,25 @@ class CloserPluginConfig extends PluginConfig {
             ];
         }
         return Plugin::translate('closer');
+    }
+
+    /**
+     * IDs of a choice value, whatever form it arrives in: a single ID, an
+     * array of the selection (id => label) or its JSON form. Negative IDs
+     * (e.g. robot account -1/-2) are kept, 0 and empty values are dropped.
+     *
+     * @param mixed $value
+     * @return array of int
+     */
+    static function choiceIds($value) {
+        if (is_string($value) && $value !== '' && !is_numeric($value)) {
+            $decoded = JsonDataParser::decode($value);
+            if (is_array($decoded))
+                $value = $decoded;
+        }
+        if (is_array($value))
+            return array_values(array_filter(array_map('intval', array_keys($value))));
+        return ((int) $value !== 0) ? [(int) $value] : [];
     }
 
     function pre_save(&$config, &$errors) {
@@ -52,18 +72,16 @@ class CloserPluginConfig extends PluginConfig {
         }
 
         // force from-status != to-status
-        $toStatus = (int) (($config['to-status'] ?? 3) ?: 3);  // default = 3
-        $fromStatus = ($config['from-status'] ?? 1) ?: 1;      // default = 1
-        if(!is_array($fromStatus))
-            $fromStatus = [$fromStatus];
-        $fromStatusIds = array_filter(array_map('intval', array_keys($fromStatus)));
-        if (in_array($toStatus, $fromStatusIds, true)) {
+        // (the check only worked for a multiple selection before)
+        $toStatusIds = self::choiceIds($config['to-status'] ?? null) ?: [3];     // default = 3
+        $fromStatusIds = self::choiceIds($config['from-status'] ?? null) ?: [1]; // default = 1
+        if (array_intersect($toStatusIds, $fromStatusIds)) {
             $errors['err'] = $__('The target status must not be included in the status filter list');
             return false;
         }
 
-        $robotAccount = intval($config['robot-account'] ?? 0);
-        $adminReply = intval($config['admin-reply'] ?? 0);
+        $robotAccount = self::choiceIds($config['robot-account'] ?? null)[0] ?? 0;
+        $adminReply = self::choiceIds($config['admin-reply'] ?? null)[0] ?? 0;
         if (!$robotAccount && $adminReply > 0) {
             $errors['err'] = $__('Please choose a robot-account.');
             return false;            	
@@ -335,18 +353,8 @@ class CloserPluginConfig extends PluginConfig {
                     ])
         ];
 
-        if (version_compare(PHP_VERSION, '5.6.0') >= 0) {
-            // Merge all the group configurations into the global settings array and return as the config
-            return array_merge($global_settings, ...$config_group);
-        }
-
-
-        // Support pre 5.6... oi vey
-        $settings = $global_settings;
-            foreach ($config_group as $setting) {
-                $settings[] = $setting;
-            }
-        return $settings;
+        // Merge all the group configurations into the global settings array and return as the config
+        return array_merge($global_settings, ...$config_group);
     }
 
 }

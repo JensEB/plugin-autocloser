@@ -29,7 +29,8 @@ return [
     'Received Date' => 'Empfangsdatum',
     "Testing thread entry: %s : %s\n" => "Teste Verlaufseintrag: %s : %s\n",
     '%s has been uninstalled' => '%s wurde deinstalliert',
-    'You wanted that right?' => 'Das wollten Sie doch, oder?',
+    'The plugin "Ticket Closer" was uninstalled. Ticket statuses are no longer changed automatically.' => 'Das Plugin „Automatischer Ticketschließer“ wurde deinstalliert. Der Status von Tickets wird nicht mehr automatisch geändert.',
+    'The ticket will be checked again in %d days.' => 'Das Ticket wird in %d Tagen erneut geprüft.',
     'Invalid calculate date: (string) calculate-date needs to be: %s' => 'Ungültiges Datum für Berechnung: (string) calculate-date muss eines der folgenden Werte haben: %s',
 
     // config.php

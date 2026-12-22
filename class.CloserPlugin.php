@@ -12,6 +12,7 @@
 foreach ([
  'canned',
  'format',
+ 'json',
  'list',
  'orm',
  'misc',
@@ -53,6 +54,16 @@ class CloserPlugin extends Plugin {
      * @var string
      */
     const PLUGIN_NAME = 'Closer Plugin';
+
+    /**
+     * Tickets that cannot get the target status (e.g. open tasks, missing
+     * required fields) are skipped for this many days. Otherwise they would
+     * match on every run, get a note and an alert each time and, being the
+     * lowest ticket IDs, could use up the whole per-run limit.
+     *
+     * @var int
+     */
+    const SKIP_NOT_CLOSEABLE_DAYS = 7;
 
     /**
      * Hook the bootstrap process Run on every instantiation, so needs to be
@@ -102,7 +113,10 @@ class CloserPlugin extends Plugin {
         list ($__, $_N) = self::translate('closer');
 
         try {
-            $open_ticket_ids = $this->find_ticket_ids($config);
+            // Tickets that could not get the target status recently
+            $skip = $this->get_skip_list($config);
+
+            $open_ticket_ids = $this->find_ticket_ids($config, array_keys($skip));
             if ($this->DEBUG) {
                 $this->LOG[]=sprintf($__('%s tickets matched the criterias.'), count($open_ticket_ids));
             }
@@ -161,13 +175,17 @@ class CloserPlugin extends Plugin {
 
                 // Some tickets aren't closeable.. either because of open tasks, or missing fields.
                 // we can therefore only work on closeable tickets.
-                // This won't close it, nor will it send a response, so it will likely trigger again
-                // on the next run.. TRUE means send an alert.
+                // This won't close it, nor will it send a response. The ticket is skipped for
+                // SKIP_NOT_CLOSEABLE_DAYS days, so the note and alert (TRUE) are sent only once
+                // in this time and the ticket doesn't block the others.
                 if ($new_status->getState() == 'closed' && ($warn = $ticket->isCloseable()) !== true) {
-                    $msg = sprintf("%s\n%s"
+                    $msg = sprintf("%s\n%s\n\n%s"
                                    ,sprintf($__('Unable to change this ticket\'s status to %s'), $new_status->getLocalName())
-                                    ,$warn
+                                   ,$warn
+                                   ,sprintf($__('The ticket will be checked again in %d days.'), self::SKIP_NOT_CLOSEABLE_DAYS)
                     );
+                    $skip[(int) $ticket_id] = time() + self::SKIP_NOT_CLOSEABLE_DAYS * 86400;
+                    $this->save_skip_list($config, $skip);
                     $ticket->LogNote($__('Error auto-changing status'), $msg, self::PLUGIN_NAME, TRUE);
                     if ($this->DEBUG) {
                         $this->LOG[]=sprintf($__("Error set status for ticket #%s (ID: %d)\n\nError: %s\n"), $ticket->getNumber(), $ticket_id, $msg);
@@ -206,7 +224,8 @@ class CloserPlugin extends Plugin {
             // Well, something borked
             $this->LOG[]=$__("Exception encountered, we'll soldier on, but something is broken!");
             $this->LOG[]=$e->getMessage();
-            if ($this->DEBUG) {$this->LOG[]='<pre>'.print_r($e->getTrace(),2).'</pre>';}
+            // only the location, not the whole trace (may contain data of tickets)
+            if ($this->DEBUG) {$this->LOG[]=sprintf('%s:%d', basename($e->getFile()), $e->getLine());}
             $this->print2log();
         }
     }
@@ -314,22 +333,44 @@ class CloserPlugin extends Plugin {
         $set_closing_agent = false;
         $force_close = false;
 
-        return $ticket->setStatus($new_status, $comments, $errors, $set_closing_agent, $force_close)
-               // Save it, flag prevents it refetching the ticket data straight away (inefficient)
-               && $ticket->save(FALSE);
+        // With Autocron, the cron runs inside the request of whoever triggered
+        // it. Ticket::setStatus() would then check that agent's permissions
+        // (and silently fail without them), and the status events in the
+        // ticket history and audit log would be attributed to that agent or
+        // user. Change the status as SYSTEM instead, restore afterwards.
+        global $thisstaff, $thisclient;
+        $realThisstaff = $thisstaff ?? null;
+        $realThisclient = $thisclient ?? null;
+        try {
+            $thisstaff = null;
+            $thisclient = null;
+
+            return $ticket->setStatus($new_status, $comments, $errors, $set_closing_agent, $force_close)
+                   // Save it, flag prevents it refetching the ticket data straight away (inefficient)
+                   && $ticket->save(FALSE);
+        } finally {
+            $thisstaff = $realThisstaff;
+            $thisclient = $realThisclient;
+        }
     }
 
     /**
      * Retrieves an array of ticket_id's from the database
      *
      * @param PluginConfig $config
+     * @param array $skip_ids ticket IDs to leave out (see SKIP_NOT_CLOSEABLE_DAYS)
      * @return array of integers that are Ticket::lookup compatible ID's of Open Tickets
      * @throws Exception so you have something interesting to read in your cron logs..
      */
-    private function find_ticket_ids(PluginConfig &$config) {
+    private function find_ticket_ids(PluginConfig &$config, array $skip_ids = []) {
         list ($__, $_N) = self::translate('closer');
 
         $whereFilter = $leftJoins = [];
+
+        ### tickets skipped for now ###
+        $skip_ids = array_filter(array_map('intval', $skip_ids));
+        if (count($skip_ids))
+            $whereFilter[] = sprintf('t.ticket_id NOT IN (%s)', implode(',', $skip_ids));
 
         // Limit
         $max = (int) $config->get('purge-num') ?: 20;
@@ -444,6 +485,41 @@ class CloserPlugin extends Plugin {
         }
 
         return $ids;
+    }
+
+    /**
+     * Returns the tickets that are skipped for now (ticket_id => until as
+     * Unix timestamp), without the expired ones. Stored per instance in the
+     * config key "not-closeable".
+     *
+     * @param PluginConfig $config
+     * @return array
+     */
+    private function get_skip_list(PluginConfig &$config) {
+        $list = JsonDataParser::decode((string) $config->get('not-closeable'));
+        $skip = [];
+        $now = time();
+        if (is_array($list)) {
+            foreach ($list as $id => $until) {
+                if ((int) $id > 0 && (int) $until > $now)
+                    $skip[(int) $id] = (int) $until;
+            }
+        }
+        // drop expired entries from the config
+        if (is_array($list) && count($skip) !== count($list))
+            $this->save_skip_list($config, $skip);
+
+        return $skip;
+    }
+
+    /**
+     * Stores the skip list (see get_skip_list()).
+     *
+     * @param PluginConfig $config
+     * @param array $skip
+     */
+    private function save_skip_list(PluginConfig &$config, array $skip) {
+        $config->set('not-closeable', JsonDataEncoder::encode((object) $skip));
     }
 
     /**
@@ -608,12 +684,17 @@ class CloserPlugin extends Plugin {
         $when = Format::datetime(strtotime($entry->get('created')));
         // TODO: Maybe make this a CannedResponse or admin template?
         $title = Format::htmlchars($entry->get('title'));
+        // HTML bodies are already sanitized by osTicket, text bodies are plain
+        // text and need escaping (otherwise < > & get lost in the reply)
+        $body = (string) $entry->model->getBody();
+        if ($tag === 'pre')
+            $body = Format::htmlchars($body);
         return <<<PIECE
 <hr />
 <div class="thread">
   <h3>$title</h3>
   <p>$from: $when</p>
-  <$tag>{$entry->model->getBody()}</$tag>
+  <$tag>$body</$tag>
 </div>
 PIECE;
     }
@@ -666,16 +747,10 @@ PIECE;
 
         global $ost;
         // Send an alert to the system admin:
-        $ost->alertAdmin(sprintf($__('%s has been uninstalled'), self::PLUGIN_NAME), $__('You wanted that right?'), true);
+        $ost->alertAdmin(sprintf($__('%s has been uninstalled'), self::PLUGIN_NAME),
+                         $__('The plugin "Ticket Closer" was uninstalled. Ticket statuses are no longer changed automatically.'), true);
 
         parent::uninstall($errors);
-    }
-
-    /**
-     * Plugins seem to want this.
-     */
-    public function getForm() {
-        return array();
     }
 
     /**
