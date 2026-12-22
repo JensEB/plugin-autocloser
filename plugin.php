@@ -4,7 +4,7 @@ list($__, $_N) = Plugin::translate('closer');
 
 return array(
  'id' => 'clonemeagain:autocloser', # notrans
- 'version' => '3.4.0',
+ 'version' => '3.4.1',
  'name' => /* trans */ $__('Ticket Closer'),
  'author' => 'clonemeagain@gmail.com / jens@isohd.net',
  'description' => /* trans */ $__('Changes ticket statuses based on age.'),
@@ -23,6 +23,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+## [3.4.1] - 2026-12-22
+### Fixed
+- change ticket status as SYSTEM, also on Autocron
+  -> no permission check of the agent whose request triggered the cron
+  -> status events in ticket history and audit log no longer attributed to that agent or user
+- tickets that cannot be closed (open tasks, missing required fields) are skipped for 7 days
+  -> note and alert only once instead of on every run
+  -> they no longer block all other tickets
+- escape thread entries in text format in %{wholethread}, %{firstresponse}, %{lastresponse}
+- config pre-save checks work for every form of the choice values
+### Changed
+- uninstall alert with a plain message
+- debug log: location of an exception instead of the full trace
+- README updated
+### Removed
+- unused getForm() and code for PHP < 5.6
 
 ## [3.4.0] - 2026-06-03
 ### Added
