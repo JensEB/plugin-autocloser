@@ -47,8 +47,10 @@ which note and reply). Add as many instances as you need.
 ### Actions Config
 - **To Status**: the new status.
 - **Auto-Note**: internal note added to the ticket (not sent to the user).
-- **Robot Account**: agent the reply is sent as, "SYSTEM", or "ONLY Send as Ticket's Assigned Agent" (if nobody or a
-  team is assigned, an internal note is added instead of the reply). The robot account may be locked.
+- **Robot Account**: agent the reply is sent as, "SYSTEM", or "ONLY Send as Ticket's Assigned/Closing Agent" (the
+  agent entered on the ticket: the assigned one, or the closing one if the ticket was already closed before the run;
+  if nobody or only a team is entered, an internal note is added instead of the reply). The robot account may be
+  locked.
 - **Auto-Reply Canned Response**: reply sent to the user (requires a robot account setting). Ticket variables work as
   in other canned responses, plus `%{firstresponse}`, `%{lastresponse}` and `%{wholethread}` (client visible thread).
 

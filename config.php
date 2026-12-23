@@ -111,7 +111,7 @@ class CloserPluginConfig extends PluginConfig {
         }
         // Build array of Agents
         $staff[-2] = $__('SYSTEM');
-        $staff[-1] = $__('ONLY Send as Ticket\'s Assigned Agent');
+        $staff[-1] = $__('ONLY Send as Ticket\'s Assigned/Closing Agent');
         foreach (Staff::objects() as $s) {
             $staff[$s->getId()] = (string) $s->getName();
         }

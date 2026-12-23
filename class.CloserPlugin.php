@@ -220,8 +220,8 @@ class CloserPlugin extends Plugin {
 
             $this->print2log();
 
-        } catch (Exception $e) {
-            // Well, something borked
+        } catch (Throwable $e) {
+            // Well, something borked (Throwable: also PHP errors like TypeError)
             $this->LOG[]=$__("Exception encountered, we'll soldier on, but something is broken!");
             $this->LOG[]=$e->getMessage();
             // only the location, not the whole trace (may contain data of tickets)
@@ -539,12 +539,16 @@ class CloserPlugin extends Plugin {
             $assignee = $robot;
         } elseif($robot == -2) { // send as system
             $assignee = null;
-        } else {                // send as assigned agent
-            $assignee = $ticket->getAssignee();
+        } else {                // send as assigned/closing agent
+            // getAssignee() returns false for tickets that are not open (the
+            // status is already changed here), getStaff() returns the agent
+            // of the ticket: the assigned one, or for closed tickets the
+            // closing one.
+            $assignee = $ticket->getStaff();
             if (!$assignee instanceof Staff) {
                 // Nobody, or a Team was assigned, and we haven't been told to use a Robot account.
                 $ticket->logNote($__('AutoCloser Error')
-                                , $__('Unable to send reply. No assigned Agent on ticket and no Robot account specified in config.')
+                                , $__('Unable to send reply. No assigned or closing agent on ticket and no Robot account specified in config.')
                                 , self::PLUGIN_NAME, FALSE);
                 return;
             }
@@ -673,10 +677,10 @@ class CloserPlugin extends Plugin {
     /**
      * Renders a ThreadEntry as HTML.
      *
-     * @param AnnotatedModel $entry
+     * @param ThreadEntry $entry
      * @return string
      */
-    private function render_thread_entry(AnnotatedModel $entry) {
+    private function render_thread_entry(ThreadEntry $entry) {
         list ($__, $_N) = self::translate('closer');
 
         $from = ($entry->get('type') == 'R') ? $__('Sent Date') : $__('Received Date');
@@ -684,9 +688,10 @@ class CloserPlugin extends Plugin {
         $when = Format::datetime(strtotime($entry->get('created')));
         // TODO: Maybe make this a CannedResponse or admin template?
         $title = Format::htmlchars($entry->get('title'));
-        // HTML bodies are already sanitized by osTicket, text bodies are plain
-        // text and need escaping (otherwise < > & get lost in the reply)
-        $body = (string) $entry->model->getBody();
+        // HTML bodies are already sanitized by osTicket. Text bodies are
+        // escaped too (no double encoding), in case an entry was stored
+        // unescaped.
+        $body = (string) $entry->getBody();
         if ($tag === 'pre')
             $body = Format::htmlchars($body);
         return <<<PIECE
@@ -700,20 +705,19 @@ PIECE;
     }
 
     /**
-     * $entry should be an AnnotatedModel object, however, we need to check that
-     * it's actually a type of ThreadEntry, therefore we need to interrogate the
-     * Object inside it. Would be good if the $ticket->getResponses() method
-     * worked..
+     * Checks if $entry is a Message and/or Response of the thread.
+     * Thread::getEntries() returns annotated ThreadEntry objects (class
+     * AnnotatedModel___ThreadEntry extends ThreadEntry).
      *
-     * @param AnnotatedModel $entry
+     * @param mixed $entry
      * @param bool $message
      * @param bool $response
      * @return boolean
      */
-    private function is_valid_thread_entry(AnnotatedModel $entry, $message = FALSE, $response = FALSE) {
+    private function is_valid_thread_entry($entry, $message = FALSE, $response = FALSE) {
         list ($__, $_N) = self::translate('closer');
 
-        if (!$entry->model instanceof ThreadEntry) {
+        if (!$entry instanceof ThreadEntry) {
             return FALSE;
         }
         if (!$message && !$response) {
@@ -723,14 +727,13 @@ PIECE;
         if ($this->DEBUG) {
             $this->LOG[]=sprintf($__("Testing thread entry: %s : %s\n"), $entry->get('type'), $entry->get('title'));
         }
-        if (isset($entry->model->ht['type'])) {
-            if ($response && $entry->get('type') == 'R') {
-                // this is actually a Response
-                return TRUE;
-            } elseif ($message && $entry->get('type') == 'M') {
-                // this is actually a Message
-                return TRUE;
-            }
+        $type = $entry->get('type');
+        if ($response && $type == 'R') {
+            // this is actually a Response
+            return TRUE;
+        } elseif ($message && $type == 'M') {
+            // this is actually a Message
+            return TRUE;
         }
         return FALSE;
     }
