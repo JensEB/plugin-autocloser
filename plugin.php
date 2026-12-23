@@ -4,7 +4,7 @@ list($__, $_N) = Plugin::translate('closer');
 
 return array(
  'id' => 'clonemeagain:autocloser', # notrans
- 'version' => '3.4.1',
+ 'version' => '3.4.2',
  'name' => /* trans */ $__('Ticket Closer'),
  'author' => 'clonemeagain@gmail.com / jens@isohd.net',
  'description' => /* trans */ $__('Changes ticket statuses based on age.'),
@@ -23,6 +23,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+## [3.4.2] - 2026-12-23
+### Fixed
+- "ONLY Send as Ticket's Assigned/Closing Agent" sends the reply again (was never sent once the status was changed)
+- %{wholethread}, %{firstresponse}, %{lastresponse} no longer stop the cron run with a fatal error
+- errors (Throwable) during a run are logged
+### Changed
+- robot option renamed to "ONLY Send as Ticket's Assigned/Closing Agent" (stored value unchanged)
 
 ## [3.4.1] - 2026-12-22
 ### Fixed
