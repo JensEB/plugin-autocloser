@@ -4,7 +4,7 @@ list($__, $_N) = Plugin::translate('closer');
 
 return array(
  'id' => 'clonemeagain:autocloser', # notrans
- 'version' => '3.4.3',
+ 'version' => '3.4.4',
  'name' => /* trans */ $__('Ticket Closer'),
  'author' => 'clonemeagain@gmail.com / jens@isohd.net',
  'description' => /* trans */ $__('Changes ticket statuses based on age.'),
@@ -23,6 +23,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
+
+## [3.4.4] - 2026-12-23
+### Fixed
+- %{wholethread}, %{firstresponse}, %{lastresponse}: encode once more only if Format::safe_html() decodes by default
+  -> escaped text was shown as entities (&lt;b&gt;) on installations without decoding
 
 ## [3.4.3] - 2026-12-23
 ### Fixed
