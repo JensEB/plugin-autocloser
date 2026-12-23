@@ -694,7 +694,7 @@ class CloserPlugin extends Plugin {
         $body = (string) $entry->getBody();
         if ($tag === 'pre')
             $body = Format::htmlchars($body);
-        return <<<PIECE
+        $piece = <<<PIECE
 <hr />
 <div class="thread">
   <h3>$title</h3>
@@ -702,6 +702,11 @@ class CloserPlugin extends Plugin {
   <$tag>$body</$tag>
 </div>
 PIECE;
+        // Ticket::postReply() decodes &lt; &gt; &amp; &quot; once before
+        // sanitizing the reply (Format::safe_html(), 'decode' => true).
+        // Encode every & once more, so escaped text (title, text bodies,
+        // escaped text in HTML bodies) stays literal in the reply.
+        return str_replace('&', '&amp;', $piece);
     }
 
     /**
