@@ -703,10 +703,27 @@ class CloserPlugin extends Plugin {
 </div>
 PIECE;
         // Ticket::postReply() decodes &lt; &gt; &amp; &quot; once before
-        // sanitizing the reply (Format::safe_html(), 'decode' => true).
-        // Encode every & once more, so escaped text (title, text bodies,
-        // escaped text in HTML bodies) stays literal in the reply.
-        return str_replace('&', '&amp;', $piece);
+        // sanitizing the reply, if Format::safe_html() decodes by default
+        // ('decode' => true, osTicket default). Then encode every & once
+        // more, so escaped text (title, text bodies, escaped text in HTML
+        // bodies) stays literal in the reply.
+        return self::core_decodes_on_save() ? str_replace('&', '&amp;', $piece) : $piece;
+    }
+
+    /**
+     * Checks once whether Format::safe_html() decodes HTML special chars by
+     * default (osTicket: yes; installations may have changed it).
+     *
+     * @return bool
+     */
+    private static function core_decodes_on_save() {
+        static $decodes = null;
+        if ($decodes === null) {
+            // with text inside, an empty element might be dropped
+            $probe = (string) Format::safe_html('&lt;b&gt;x&lt;/b&gt;');
+            $decodes = strpos($probe, '&lt;') === FALSE;
+        }
+        return $decodes;
     }
 
     /**
